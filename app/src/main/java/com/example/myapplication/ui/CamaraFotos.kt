@@ -26,7 +26,6 @@ fun CamaraFotos() {
     var bitmap by remember { mutableStateOf<Bitmap?>(null) }
     var permisoConcedido by remember { mutableStateOf(false) }
 
-    // Lanzador de cámara
     val takePictureLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.TakePicture()
     ) { success ->
@@ -36,7 +35,6 @@ fun CamaraFotos() {
         }
     }
 
-    // Permiso de cámara
     val cameraPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->

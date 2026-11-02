@@ -28,6 +28,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -53,7 +54,8 @@ import com.example.myapplication.viewmodel.LoginViewModel
 @Composable
 fun LoginScreen(
     modifier: Modifier = Modifier,
-    viewModel: LoginViewModel = viewModel()
+    viewModel: LoginViewModel = viewModel(),
+    onRegisterClick: () -> Unit = {}
 ) {
     // Suscripción al estado reactivo del ViewModel usando StateFlow
     val uiState by viewModel.uiState.collectAsState()
@@ -64,7 +66,8 @@ fun LoginScreen(
         onUsernameChanged = viewModel::onUsernameChanged,
         onPasswordChanged = viewModel::onPasswordChanged,
         onLoginClick = viewModel::login,
-        onResetClick = viewModel::resetState
+        onResetClick = viewModel::resetState,
+        onRegisterClick = onRegisterClick
     )
 }
 
@@ -79,7 +82,8 @@ fun LoginContent(
     onPasswordChanged: (String) -> Unit,
     onLoginClick: () -> Unit,
     onResetClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onRegisterClick: () -> Unit = {}
 ) {
     Scaffold(
         modifier = modifier.fillMaxSize()
@@ -322,6 +326,20 @@ fun LoginContent(
                         texto = "INGRESAR",
                         onClick = onLoginClick
                     )
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    // Botón para ir a la pantalla de Registro de Usuario
+                    TextButton(
+                        onClick = onRegisterClick,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "¿No tienes cuenta? Regístrate aquí",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
 
                     // Botón secundario para limpiar o reiniciar el estado
                     if (uiState.isLoginSuccessful || uiState.generalError != null || uiState.usernameError != null || uiState.passwordError != null) {

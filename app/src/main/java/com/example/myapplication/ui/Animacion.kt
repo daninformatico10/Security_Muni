@@ -1,20 +1,10 @@
 package com.example.myapplication.ui
 
-
-
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.*
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
+import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -25,27 +15,29 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
-fun BotonCargando(modifier: Modifier, texto: String, onClick: () -> Unit) {
-
+fun BotonCargando(
+    modifier: Modifier = Modifier,
+    texto: String = "Enviar",
+    onClick: (() -> Unit)? = null
+) {
     var cargando by remember { mutableStateOf(false) }
 
     Column(
-        modifier = Modifier.fillMaxSize().padding(16.dp),
+        modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
         Button(
             onClick = {
                 cargando = true
+                onClick?.invoke()
                 CoroutineScope(Dispatchers.Main).launch {
                     delay(2000)
-
-                    onClick()
                     cargando = false
                 }
             },
-            enabled = !cargando
-
+            enabled = !cargando,
+            modifier = Modifier.fillMaxWidth()
         ) {
             if (cargando) {
                 CircularProgressIndicator(
@@ -54,7 +46,7 @@ fun BotonCargando(modifier: Modifier, texto: String, onClick: () -> Unit) {
                     color = Color.White
                 )
             } else {
-                Text("Enviar")
+                Text(texto)
             }
         }
     }

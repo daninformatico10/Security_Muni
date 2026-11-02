@@ -202,10 +202,10 @@ fun CasosScreen(
 
             // Contenido de la pestaña activa
             when (selectedTabIndex) {
-                0 ->  DashboardCasos(
-                casos = casos,
-                onCambiarEstado = viewModel::cambiarEstadoCaso
-            )
+                0 -> DashboardCasos(
+                    casos = casos,
+                    onCambiarEstado = viewModel::cambiarEstadoCaso
+                )
                 1 -> FormularioRegistroCaso(
                     formState = formularioState,
                     onTituloChanged = viewModel::onTituloChanged,
@@ -246,7 +246,6 @@ fun DashboardCasos(
     casos: List<CasoSeguridad>,
     onCambiarEstado: (String) -> Unit,
     modifier: Modifier = Modifier
-
 ) {
     Scaffold(
         modifier = modifier.fillMaxSize()
@@ -383,15 +382,25 @@ fun TarjetaCasoItem(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            Text(
-                text = when(caso.estado) {
-                    "Pendiente" -> "🟡 Estado: Pendiente"
-                    "En evaluación" -> "🔵 Estado: En evaluación"
-                    "Cerrado" -> "🟢 Estado: Cerrado"
-                    else -> "⚪ Estado: ${caso.estado}"
-                },
-                fontWeight = FontWeight.Bold
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = when(caso.estado) {
+                        "Pendiente" -> "🟡 Estado: Pendiente"
+                        "En evaluación" -> "🔵 Estado: En evaluación"
+                        "Cerrado" -> "🟢 Estado: Cerrado"
+                        else -> "⚪ Estado: ${caso.estado}"
+                    },
+                    fontWeight = FontWeight.Bold
+                )
+
+                TextButton(onClick = { onCambiarEstado(caso.id) }) {
+                    Text("Cambiar estado", fontSize = 12.sp)
+                }
+            }
 
 
 
