@@ -1,0 +1,16 @@
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: security_muni_mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: security_muni_db
+      MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
+    ports:
+      - "3306:3306"
+    volumes:
+      - mysql_security_muni_data:/var/lib/mysql
+      - ./database/security_muni.sql:/docker-entrypoint-initdb.d/01_security_muni.sql:ro
+
+volumes:
+  mysql_security_muni_data:
