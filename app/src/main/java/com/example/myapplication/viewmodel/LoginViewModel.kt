@@ -1,22 +1,31 @@
 package com.example.myapplication.viewmodel
 
-import android.app.Application
-import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.viewmodel.CreationExtras
 import com.example.myapplication.data.SessionManager
+import com.example.myapplication.data.SessionStorage
+import com.example.myapplication.model.AppDatabase
+import com.example.myapplication.network.RetrofitClient
+import com.example.myapplication.repository.UsuarioRepository
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
 
 /**
- * Estado inmutable de la interfaz de usuario para la pantalla de inicio de sesión de SegurApp.
+ * Estado inmutable de la interfaz de usuario para la pantalla de inicio de sesión.
  *
- * @property usernameInput Texto ingresado en el campo de usuario.
- * @property passwordInput Texto ingresado en el campo de contraseña.
- * @property usernameError Mensaje de error específico para el campo de usuario.
- * @property passwordError Mensaje de error específico para el campo de contraseña.
- * @property generalError Mensaje de error global cuando la autenticación falla.
- * @property isLoginSuccessful Indica si el inicio de sesión se completó con éxito.
+ * @property usernameInput Texto ingresado por el usuario (nombre o correo).
+ * @property passwordInput Contraseña ingresada.
+ * @property usernameError Error de validación del campo usuario.
+ * @property passwordError Error de validación del campo contraseña.
+ * @property generalError Mensaje de error general ante credenciales inválidas.
+ * @property isLoading Indica si hay una solicitud de autenticación en curso.
+ * @property isLoginSuccessful Indica si la autenticación fue exitosa y la sesión está activa.
+ * @property loggedInUsername Identificador del usuario con sesión activa recuperado desde [SessionStorage].
  */
 data class LoginUiState(
     val usernameInput: String = "",
@@ -24,36 +33,33 @@ data class LoginUiState(
     val usernameError: String? = null,
     val passwordError: String? = null,
     val generalError: String? = null,
+    val isLoading: Boolean = false,
     val isLoginSuccessful: Boolean = false,
+    val loggedInUsername: String? = null,
 )
 
 /**
- * LoginViewModel gestiona el estado y la lógica de negocio de la pantalla de inicio de sesión
- * para la aplicación "SegurApp" de la Municipalidad de San Joaquín.
+ * ViewModel encargado de la autenticación y gestión de sesión de `Security_Muni`.
  *
- * Sigue el patrón MVVM, manteniendo la lógica de validación e inicio de sesión totalmente
- * desacoplada de la vista (Jetpack Compose UI).
+ * Se comunica únicamente con [UsuarioRepository] y [SessionStorage], manteniendo
+ * la vista desacoplada de reglas de negocio y persistencia.
  */
-class LoginViewModel(application: Application) : AndroidViewModel(application) {
+class LoginViewModel(
+    private val usuarioRepository: UsuarioRepository,
+    private val sessionStorage: SessionStorage
+) : ViewModel() {
 
-    // Persistencia de la sesión en almacenamiento local
-    private val sessionManager = SessionManager(application)
-
-    // Estado reactivo privado para modificación interna.
-    // Si existe una sesión guardada, la app inicia directamente en el panel.
     private val _uiState = MutableStateFlow(
-        LoginUiState(isLoginSuccessful = sessionManager.isLoggedIn())
+        LoginUiState(
+            isLoginSuccessful = sessionStorage.isLoggedIn(),
+            loggedInUsername = if (sessionStorage.isLoggedIn()) sessionStorage.getUsername() else null
+        )
     )
-    // Estado reactivo público e inmutable consumido por la UI mediante StateFlow
+
+    /** Flujo reactivo observado por `LoginScreen` y `MainActivity`. */
     val uiState: StateFlow<LoginUiState> = _uiState.asStateFlow()
 
-    // Credenciales predeterminadas para acceso a SegurApp
-    private val defaultUsername = "admin"
-    private val defaultPassword = "123"
-
-    /**
-     * Actualiza el valor del nombre de usuario ingresado y limpia errores previos.
-     */
+    /** Actualiza el campo de usuario y limpia errores previos. */
     fun onUsernameChanged(newUsername: String) {
         _uiState.update { currentState ->
             currentState.copy(
@@ -65,9 +71,7 @@ class LoginViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    /**
-     * Actualiza el valor de la contraseña ingresada y limpia errores previos.
-     */
+    /** Actualiza el campo de contraseña y limpia errores previos. */
     fun onPasswordChanged(newPassword: String) {
         _uiState.update { currentState ->
             currentState.copy(
@@ -80,33 +84,22 @@ class LoginViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
-     * Ejecuta la lógica centralizada de validación e inicio de sesión.
-     *
-     * Valida:
-     * 1. Que los campos no estén vacíos.
-     * 2. Que las credenciales coincidan con el usuario predeterminado ("admin" / "123").
+     * Valida campos obligatorios y ejecuta la autenticación mediante [UsuarioRepository].
+     * Soporta el microservicio Spring Boot (`POST /api/usuarios/login`) y respaldo local.
      */
     fun login() {
         val currentUsername = _uiState.value.usernameInput.trim()
         val currentPassword = _uiState.value.passwordInput.trim()
 
-        var hasValidationError = false
-        var usernameErr: String? = null
-        var passwordErr: String? = null
+        val usernameErr = if (currentUsername.isEmpty()) {
+            "El nombre de usuario es obligatorio"
+        } else null
 
-        // Validar campos vacíos
-        if (currentUsername.isEmpty()) {
-            usernameErr = "El nombre de usuario es obligatorio"
-            hasValidationError = true
-        }
+        val passwordErr = if (currentPassword.isEmpty()) {
+            "La contraseña es obligatoria"
+        } else null
 
-        if (currentPassword.isEmpty()) {
-            passwordErr = "La contraseña es obligatoria"
-            hasValidationError = true
-        }
-
-        // Si existen errores de validación de campos vacíos, se emiten los errores específicos
-        if (hasValidationError) {
+        if (usernameErr != null || passwordErr != null) {
             _uiState.update { currentState ->
                 currentState.copy(
                     usernameError = usernameErr,
@@ -118,44 +111,66 @@ class LoginViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
-        // Validar credenciales contra el usuario predeterminado
-        if ((currentUsername == defaultUsername) && (currentPassword == defaultPassword)) {
-            // Persistir la sesión para que se mantenga al cerrar y reabrir la app
-            sessionManager.saveSession(currentUsername)
-            _uiState.update { currentState ->
-                currentState.copy(
-                    usernameError = null,
-                    passwordError = null,
-                    generalError = null,
-                    isLoginSuccessful = true,
-                )
-            }
-        } else {
-            // Emite estado de error por credenciales incorrectas
-            _uiState.update { currentState ->
-                currentState.copy(
-                    usernameError = if (currentUsername != defaultUsername) "Usuario no válido" else null,
-                    passwordError = if (currentPassword != defaultPassword) "Contraseña no válida" else null,
-                    generalError = "Credenciales incorrectas. Verifique los datos e intente nuevamente.",
-                    isLoginSuccessful = false,
-                )
+        _uiState.update { it.copy(isLoading = true, generalError = null) }
+
+        viewModelScope.launch {
+            val resultado = usuarioRepository.iniciarSesion(currentUsername, currentPassword)
+            val autenticado = resultado.getOrDefault(false)
+
+            if (autenticado) {
+                sessionStorage.saveSession(currentUsername)
+                val usuarioGuardado = sessionStorage.getUsername() ?: currentUsername
+                _uiState.update { currentState ->
+                    currentState.copy(
+                        usernameError = null,
+                        passwordError = null,
+                        generalError = null,
+                        isLoading = false,
+                        isLoginSuccessful = true,
+                        loggedInUsername = usuarioGuardado,
+                    )
+                }
+            } else {
+                _uiState.update { currentState ->
+                    currentState.copy(
+                        usernameError = null,
+                        passwordError = "Verifica tu contraseña",
+                        generalError = "Credenciales incorrectas. Verifica tus datos o regístrate primero.",
+                        isLoading = false,
+                        isLoginSuccessful = false,
+                    )
+                }
             }
         }
     }
 
-    /**
-     * Cierra la sesión: elimina la sesión persistida y vuelve a la pantalla de login
-     * con el formulario limpio.
-     */
+    /** Cierra la sesión activa y limpia el formulario de acceso. */
     fun logout() {
-        sessionManager.clearSession()
+        sessionStorage.clearSession()
         _uiState.value = LoginUiState()
     }
 
-    /**
-     * Reinicia el estado del formulario de login.
-     */
+    /** Reinicia los campos y mensajes de error del formulario. */
     fun resetState() {
         _uiState.value = LoginUiState()
+    }
+
+    companion object {
+        /** Factory para instanciar [LoginViewModel] con sus dependencias reales en producción. */
+        val Factory: ViewModelProvider.Factory = object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>, extras: CreationExtras): T {
+                val application = checkNotNull(
+                    extras[ViewModelProvider.AndroidViewModelFactory.APPLICATION_KEY]
+                )
+                val database = AppDatabase.getDatabase(application)
+                val repository = UsuarioRepository(
+                    usuarioDao = database.usuarioDao(),
+                    apiService = RetrofitClient.apiService
+                )
+                val sessionManager = SessionManager(application)
+                return LoginViewModel(repository, sessionManager) as T
+            }
+        }
     }
 }

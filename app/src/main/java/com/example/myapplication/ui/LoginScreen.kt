@@ -19,18 +19,23 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Warning
-import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -38,6 +43,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -47,15 +53,15 @@ import com.example.myapplication.viewmodel.LoginUiState
 import com.example.myapplication.viewmodel.LoginViewModel
 
 /**
- * Pantalla contenedora con estado para el inicio de sesión de SegurApp.
- * Se conecta con [LoginViewModel] para consumir y reaccionar al estado reactivo del formulario.
+ * Pantalla contenedora con estado para el inicio de sesión de `Security_Muni`.
+ * Se conecta con [LoginViewModel] mediante [StateFlow] para mantener la vista desacoplada.
  */
 @Composable
 fun LoginScreen(
     modifier: Modifier = Modifier,
-    viewModel: LoginViewModel = viewModel()
+    viewModel: LoginViewModel = viewModel(factory = LoginViewModel.Factory),
+    onRegisterClick: () -> Unit = {}
 ) {
-    // Suscripción al estado reactivo del ViewModel usando StateFlow
     val uiState by viewModel.uiState.collectAsState()
 
     LoginContent(
@@ -64,13 +70,14 @@ fun LoginScreen(
         onUsernameChanged = viewModel::onUsernameChanged,
         onPasswordChanged = viewModel::onPasswordChanged,
         onLoginClick = viewModel::login,
-        onResetClick = viewModel::resetState
+        onResetClick = viewModel::resetState,
+        onRegisterClick = onRegisterClick
     )
 }
 
 /**
- * Componente stateless de la interfaz de usuario de Login.
- * Facilita el desacoplamiento, pruebas unitarias y renderizado en vistas previas (@Preview).
+ * Componente stateless de la pantalla de inicio de sesión.
+ * Facilita pruebas de interfaz, vistas previas y cumplimiento estricto de MVVM.
  */
 @Composable
 fun LoginContent(
@@ -79,8 +86,11 @@ fun LoginContent(
     onPasswordChanged: (String) -> Unit,
     onLoginClick: () -> Unit,
     onResetClick: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onRegisterClick: () -> Unit = {}
 ) {
+    var mostrarPassword by rememberSaveable { mutableStateOf(false) }
+
     Scaffold(
         modifier = modifier.fillMaxSize()
     ) { innerPadding ->
@@ -93,13 +103,10 @@ fun LoginContent(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-
-            // Encabezado institucional de la aplicación
             HeaderSection()
 
             Spacer(modifier = Modifier.height(24.dp))
 
-            // Tarjeta principal contenedora del formulario de inicio de sesión
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 elevation = CardDefaults.cardElevation(defaultElevation = 6.dp),
@@ -122,29 +129,29 @@ fun LoginContent(
                     )
 
                     Text(
-                        text = "Ingrese sus credenciales para acceder al sistema",
+                        text = "Ingresa tus credenciales para acceder al sistema comunal",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
                         modifier = Modifier.padding(top = 4.dp, bottom = 20.dp)
                     )
 
-                    // -------------------------------------------------------------
-                    // Campo 1: Nombre de Usuario
-                    // -------------------------------------------------------------
                     OutlinedTextField(
                         value = uiState.usernameInput,
                         onValueChange = onUsernameChanged,
-                        label = { Text("Usuario") },
-                        placeholder = { Text("Ej: admin") },
+                        label = { Text("Usuario o Correo") },
+                        placeholder = { Text("Tu correo o nombre de usuario") },
                         singleLine = true,
                         isError = uiState.usernameError != null,
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Default.Person,
                                 contentDescription = "Ícono de usuario",
-                                tint = if (uiState.usernameError != null) MaterialTheme.colorScheme.error
-                                else MaterialTheme.colorScheme.primary
+                                tint = if (uiState.usernameError != null) {
+                                    MaterialTheme.colorScheme.error
+                                } else {
+                                    MaterialTheme.colorScheme.primary
+                                }
                             )
                         },
                         trailingIcon = {
@@ -164,7 +171,6 @@ fun LoginContent(
                         shape = RoundedCornerShape(12.dp)
                     )
 
-                    // Retroalimentación visual de error por campo
                     if (uiState.usernameError != null) {
                         Row(
                             modifier = Modifier
@@ -189,32 +195,32 @@ fun LoginContent(
 
                     Spacer(modifier = Modifier.height(16.dp))
 
-                    // -------------------------------------------------------------
-                    // Campo 2: Contraseña
-                    // -------------------------------------------------------------
                     OutlinedTextField(
                         value = uiState.passwordInput,
                         onValueChange = onPasswordChanged,
                         label = { Text("Contraseña") },
-                        placeholder = { Text("Ej: 123") },
+                        placeholder = { Text("Ingresa tu contraseña") },
                         singleLine = true,
                         isError = uiState.passwordError != null,
-                        visualTransformation = PasswordVisualTransformation(),
+                        visualTransformation = if (mostrarPassword) {
+                            VisualTransformation.None
+                        } else {
+                            PasswordVisualTransformation()
+                        },
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Default.Lock,
                                 contentDescription = "Ícono de contraseña",
-                                tint = if (uiState.passwordError != null) MaterialTheme.colorScheme.error
-                                else MaterialTheme.colorScheme.primary
+                                tint = if (uiState.passwordError != null) {
+                                    MaterialTheme.colorScheme.error
+                                } else {
+                                    MaterialTheme.colorScheme.primary
+                                }
                             )
                         },
                         trailingIcon = {
-                            if (uiState.passwordError != null) {
-                                Icon(
-                                    imageVector = Icons.Default.Warning,
-                                    contentDescription = "Error en contraseña",
-                                    tint = MaterialTheme.colorScheme.error
-                                )
+                            TextButton(onClick = { mostrarPassword = !mostrarPassword }) {
+                                Text(if (mostrarPassword) "Ocultar" else "Mostrar")
                             }
                         },
                         keyboardOptions = KeyboardOptions(
@@ -225,7 +231,6 @@ fun LoginContent(
                         shape = RoundedCornerShape(12.dp)
                     )
 
-                    // Retroalimentación visual de error por campo
                     if (uiState.passwordError != null) {
                         Row(
                             modifier = Modifier
@@ -250,7 +255,6 @@ fun LoginContent(
 
                     Spacer(modifier = Modifier.height(20.dp))
 
-                    // Mensaje de error general de autenticación si aplica
                     if (uiState.generalError != null) {
                         Surface(
                             color = MaterialTheme.colorScheme.errorContainer,
@@ -278,7 +282,6 @@ fun LoginContent(
                         }
                     }
 
-                    // Mensaje de éxito si las credenciales son correctas
                     if (uiState.isLoginSuccessful) {
                         Surface(
                             color = Color(0xFFE8F5E9),
@@ -305,7 +308,7 @@ fun LoginContent(
                                         style = MaterialTheme.typography.bodyMedium
                                     )
                                     Text(
-                                        text = "Bienvenido a SegurApp San Joaquín",
+                                        text = "Bienvenido a Security Muni San Joaquín",
                                         color = Color(0xFF2E7D32),
                                         style = MaterialTheme.typography.bodySmall
                                     )
@@ -314,25 +317,39 @@ fun LoginContent(
                         }
                     }
 
-                    // Botón de acción principal para Iniciar Sesión
                     BotonCargando(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(50.dp),
                         texto = "INGRESAR",
+                        cargandoExterno = uiState.isLoading,
                         onClick = onLoginClick
                     )
 
-                    // Botón secundario para limpiar o reiniciar el estado
-                    if (uiState.isLoginSuccessful || uiState.generalError != null || uiState.usernameError != null || uiState.passwordError != null) {
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    TextButton(
+                        onClick = onRegisterClick,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "¿No tienes cuenta? Regístrate aquí",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+
+                    if (uiState.isLoginSuccessful || uiState.generalError != null ||
+                        uiState.usernameError != null || uiState.passwordError != null
+                    ) {
                         Spacer(modifier = Modifier.height(8.dp))
-                        Button(
+                        OutlinedButton(
                             onClick = onResetClick,
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .height(44.dp),
                             shape = RoundedCornerShape(12.dp),
-                            colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors()
+                            colors = ButtonDefaults.outlinedButtonColors()
                         ) {
                             Text(text = "Limpiar Formulario")
                         }
@@ -342,9 +359,8 @@ fun LoginContent(
 
             Spacer(modifier = Modifier.height(24.dp))
 
-            // Pie de página institucional
             Text(
-                text = "SegurApp v1.0 • Sistema Comunal de Seguridad\nMunicipalidad de San Joaquín",
+                text = "Security Muni v1.0 • Sistema Comunal de Seguridad\nMunicipalidad de San Joaquín",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
@@ -353,9 +369,6 @@ fun LoginContent(
     }
 }
 
-/**
- * Sección superior con la marca e identidad visual de la Municipalidad de San Joaquín.
- */
 @Composable
 private fun HeaderSection() {
     Column(
@@ -372,7 +385,7 @@ private fun HeaderSection() {
             ) {
                 Icon(
                     imageVector = Icons.Default.Lock,
-                    contentDescription = "Escudo SegurApp",
+                    contentDescription = "Escudo Security Muni",
                     tint = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier.size(40.dp)
                 )
@@ -397,9 +410,6 @@ private fun HeaderSection() {
     }
 }
 
-/**
- * Vista previa para Android Studio con estado inicial por defecto.
- */
 @Preview(showBackground = true)
 @Composable
 fun LoginScreenPreview() {
@@ -414,41 +424,14 @@ fun LoginScreenPreview() {
     }
 }
 
-/**
- * Vista previa para Android Studio con estado de error de validaciones.
- */
 @Preview(showBackground = true, name = "Estado con Errores")
 @Composable
 fun LoginScreenErrorPreview() {
     MyApplicationTheme {
         LoginContent(
             uiState = LoginUiState(
-                usernameInput = "",
-                passwordInput = "",
                 usernameError = "El nombre de usuario es obligatorio",
-                passwordError = "La contraseña es obligatoria",
-                generalError = null
-            ),
-            onUsernameChanged = {},
-            onPasswordChanged = {},
-            onLoginClick = {},
-            onResetClick = {}
-        )
-    }
-}
-
-/**
- * Vista previa para Android Studio con estado de inicio de sesión exitoso.
- */
-@Preview(showBackground = true, name = "Estado Exitoso")
-@Composable
-fun LoginScreenSuccessPreview() {
-    MyApplicationTheme {
-        LoginContent(
-            uiState = LoginUiState(
-                usernameInput = "admin",
-                passwordInput = "123",
-                isLoginSuccessful = true
+                passwordError = "La contraseña es obligatoria"
             ),
             onUsernameChanged = {},
             onPasswordChanged = {},
