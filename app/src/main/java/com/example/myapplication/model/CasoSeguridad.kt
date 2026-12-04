@@ -1,7 +1,12 @@
 package com.example.myapplication.model
 
+import androidx.room.Entity
+import androidx.room.PrimaryKey
+
 /**
- * Enumeración que define las categorías de incidentes de seguridad comunal.
+ * Enumeración que define las categorías válidas de incidentes de seguridad comunal.
+ *
+ * @property tituloMostrar Nombre descriptivo mostrado en la interfaz de usuario.
  */
 enum class CategoriaCaso(val tituloMostrar: String) {
     ROBO("Robo / Asalto"),
@@ -12,17 +17,21 @@ enum class CategoriaCaso(val tituloMostrar: String) {
 }
 
 /**
- * Modelo de datos que representa un caso o reporte de seguridad comunal en San Joaquín.
+ * Entidad Room y modelo de dominio que representa un reporte de seguridad comunal
+ * en la Municipalidad de San Joaquín.
  *
- * @property id Identificador único del caso.
+ * @property id Identificador único del incidente (por ejemplo, `CASO-001`).
  * @property titulo Título breve o asunto del incidente.
  * @property descripcion Explicación detallada de lo sucedido.
  * @property categoria Categoría o tipificación del incidente ([CategoriaCaso]).
- * @property latitud Coordenada de latitud GPS (opcional).
- * @property longitud Coordenada de longitud GPS (opcional).
- * @property fotoUri URI o ruta de la evidencia fotográfica (opcional).
+ * @property latitud Coordenada de latitud capturada por GPS o mapa (opcional).
+ * @property longitud Coordenada de longitud capturada por GPS o mapa (opcional).
+ * @property fotoUri URI de la evidencia fotográfica capturada con la cámara (opcional).
+ * @property estado Estado actual de gestión (`Pendiente`, `En evaluación`, `Cerrado`).
  */
+@Entity(tableName = "casos_seguridad")
 data class CasoSeguridad(
+    @PrimaryKey
     val id: String,
     val titulo: String,
     val descripcion: String,

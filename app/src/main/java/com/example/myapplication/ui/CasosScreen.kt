@@ -1,6 +1,7 @@
 package com.example.myapplication.ui
 
-import android.util.Log
+import android.net.Uri
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -22,14 +23,12 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ExitToApp
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
@@ -37,281 +36,335 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Tab
-import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.myapplication.R
 import com.example.myapplication.model.CasoSeguridad
 import com.example.myapplication.model.CategoriaCaso
+import com.example.myapplication.model.ClimaComunal
 import com.example.myapplication.ui.theme.MyApplicationTheme
-import com.example.myapplication.viewmodel.CasosViewModel
+import com.example.myapplication.viewmodel.ClimaUiState
 import com.example.myapplication.viewmodel.FormularioCasoUiState
 import java.util.Locale
 
 /**
- * Pantalla principal contenedora para la gestión de incidentes comunitarios de SegurApp.
- * Permite alternar entre el [DashboardCasos], el [FormularioRegistroCaso] y el mapa comunal interactivo [MapaCasos].
+ * Vista principal del listado de reportes comunales, condiciones climáticas (API externa Open-Meteo)
+ * y estado de sincronización con el microservicio Spring Boot / Room.
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun CasosScreen(
-    modifier: Modifier = Modifier,
-    onLogout: () -> Unit = {},
-    viewModel: CasosViewModel = viewModel()
+fun DashboardCasos(
+    casos: List<CasoSeguridad>,
+    climaState: ClimaUiState,
+    estadoSincronizacion: String?,
+    casoDetalle: CasoSeguridad?,
+    onSeleccionarCaso: (String) -> Unit,
+    onCerrarDetalle: () -> Unit,
+    onCambiarEstado: (String) -> Unit,
+    onEliminarCaso: (String) -> Unit,
+    onRecargarCasos: () -> Unit,
+    onRecargarClima: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    val casos by viewModel.casos.collectAsState()
-    val formularioState by viewModel.formularioState.collectAsState()
+    var casoAEliminar by remember { mutableStateOf<CasoSeguridad?>(null) }
 
-    // Control de pestaña seleccionada: 0 -> Lista de Casos, 1 -> Registrar Incidente, 2 -> Mapa
-    var selectedTabIndex by remember { mutableIntStateOf(0) }
-
-    // Control del diálogo de confirmación para cerrar sesión
-    var showLogoutDialog by remember { mutableStateOf(false) }
-
-    if (showLogoutDialog) {
+    // Diálogo de confirmación para eliminación (DELETE /api/casos/{id})
+    casoAEliminar?.let { caso ->
         AlertDialog(
-            onDismissRequest = { showLogoutDialog = false },
-            title = { Text("Cerrar sesión") },
-            text = { Text("¿Desea cerrar su sesión en SegurApp?") },
+            onDismissRequest = { casoAEliminar = null },
+            title = { Text("Eliminar Reporte") },
+            text = { Text("¿Deseas eliminar el reporte ${caso.id} (${caso.titulo})?") },
             confirmButton = {
                 TextButton(
                     onClick = {
-                        showLogoutDialog = false
-                        viewModel.limpiarFormulario()
-                        onLogout()
+                        onEliminarCaso(caso.id)
+                        casoAEliminar = null
                     }
                 ) {
-                    Text("Cerrar sesión")
+                    Text("Eliminar", color = MaterialTheme.colorScheme.error)
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showLogoutDialog = false }) {
+                TextButton(onClick = { casoAEliminar = null }) {
                     Text("Cancelar")
                 }
             }
         )
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text(
-                            text = "Security Muni - San Joaquín",
-                            style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Text(
-                            text = "Panel Comunal de Seguridad",
-                            style = MaterialTheme.typography.labelSmall
-                        )
-                    }
-                },
-                actions = {
-                    IconButton(onClick = { showLogoutDialog = true }) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ExitToApp,
-                            contentDescription = "Cerrar sesión"
-                        )
-                    }
-                },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.primaryContainer,
-                    titleContentColor = MaterialTheme.colorScheme.onPrimaryContainer
-                )
-            )
-        },
-        floatingActionButton = {
-            if (selectedTabIndex == 0) {
-                FloatingActionButton(
-                    onClick = { selectedTabIndex = 1 },
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Add,
-                            contentDescription = "Nuevo Caso"
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(text = "Nuevo Caso", fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-        },
-        modifier = modifier.fillMaxSize()
-    ) { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-        ) {
-            // Pestañas de navegación superior (Lista, Registrar, Mapa)
-            TabRow(selectedTabIndex = selectedTabIndex) {
-                Tab(
-                    selected = selectedTabIndex == 0,
-                    onClick = { selectedTabIndex = 0 },
-                    text = { Text("Casos (${casos.size})") },
-                    icon = { Icon(Icons.Default.Home, contentDescription = null) }
-                )
-                Tab(
-                    selected = selectedTabIndex == 1,
-                    onClick = { selectedTabIndex = 1 },
-                    text = { Text("Registrar") },
-                    icon = { Icon(Icons.Default.Add, contentDescription = null) }
-                )
-                Tab(
-                    selected = selectedTabIndex == 2,
-                    onClick = { selectedTabIndex = 2 },
-                    text = { Text("Mapa") },
-                    icon = { Icon(Icons.Default.LocationOn, contentDescription = null) }
-                )
-            }
-
-            // Contenido de la pestaña activa
-            when (selectedTabIndex) {
-                0 ->  DashboardCasos(
-                casos = casos,
-                onCambiarEstado = viewModel::cambiarEstadoCaso
-            )
-                1 -> FormularioRegistroCaso(
-                    formState = formularioState,
-                    onTituloChanged = viewModel::onTituloChanged,
-                    onDescripcionChanged = viewModel::onDescripcionChanged,
-                    onCategoriaSelected = viewModel::onCategoriaSelected,
-                    onCapturarGpsClick = {
-                        Log.d("SegurApp", "Boton GPS presionado")
-                        viewModel.simularCapturaGPS()
-                    },
-                    onCapturarCamaraClick = {
-                        Log.d("SegurApp", "Boton Camara presionado")
-                        viewModel.simularCapturaCamara()
-                    },
-                    onGuardarCasoClick = {
-                        if (viewModel.guardarCasoDesdeFormulario()) {
-                            selectedTabIndex = 0
-                        }
-                    },
-                    onLimpiarClick = viewModel::limpiarFormulario
-                )
-                2 -> MapaCasos(
-                    casos = casos,
-                    onCoordenadasSeleccionadas = { latLng ->
-                        Log.d("SegurApp", "Coordenadas seleccionadas desde Mapa: $latLng")
-                        // Aquí se pueden capturar las coordenadas para precargar el formulario
-                    }
-                )
+    // Diálogo de detalle consultado mediante GET /api/casos/{id}
+    casoDetalle?.let { detalle ->
+        val context = LocalContext.current
+        val bitmapDetalle = remember(detalle.fotoUri) {
+            detalle.fotoUri?.let { uriTexto ->
+                runCatching { decodificarBitmapDesdeUri(context, Uri.parse(uriTexto)) }.getOrNull()
             }
         }
+
+        AlertDialog(
+            onDismissRequest = onCerrarDetalle,
+            title = { Text("${detalle.id} • ${detalle.categoria.tituloMostrar}") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = detalle.titulo,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = detalle.descripcion,
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Text(
+                        text = "Estado actual: ${detalle.estado}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Bold
+                    )
+                    if (detalle.latitud != null && detalle.longitud != null) {
+                        Text(
+                            text = String.format(
+                                Locale.getDefault(),
+                                "Ubicación GPS: %.5f, %.5f",
+                                detalle.latitud,
+                                detalle.longitud
+                            ),
+                            style = MaterialTheme.typography.bodySmall
+                        )
+                    }
+                    bitmapDetalle?.let { bmp ->
+                        Image(
+                            bitmap = bmp.asImageBitmap(),
+                            contentDescription = "Evidencia adjunta del caso",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(160.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = onCerrarDetalle) {
+                    Text("Cerrar")
+                }
+            }
+        )
     }
-}
 
-/**
- * 1. DashboardCasos: Muestra la lista de casos comunitarios utilizando un LazyColumn.
- */
-@Composable
-fun DashboardCasos(
-    casos: List<CasoSeguridad>,
-    onCambiarEstado: (String) -> Unit,
-    modifier: Modifier = Modifier
-
-) {
-    Scaffold(
-        modifier = modifier.fillMaxSize()
-    ) { innerPadding ->
-        if (casos.isEmpty()) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = "No hay casos registrados actualmente en San Joaquín.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+    LazyColumn(
+        modifier = modifier
+            .fillMaxSize()
+            .padding(horizontal = 16.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+            // Tarjeta de API Externa (Open-Meteo): Condición climática de patrullaje en San Joaquín
+            item {
+                TarjetaClimaComunal(
+                    climaState = climaState,
+                    onRecargarClima = onRecargarClima
                 )
             }
-        } else {
-            LazyColumn(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-                    .padding(horizontal = 16.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                item {
-                    Text(
-                        text = "Reportes Recientes en la Comuna",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.secondary,
-                        modifier = Modifier.padding(vertical = 4.dp)
-                    )
-                }
 
+            // Encabezado del listado y estado de sincronización Spring Boot / Room
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Reportes Recientes en la Comuna",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.secondary
+                        )
+                        IconButton(onClick = onRecargarCasos) {
+                            Icon(
+                                imageVector = Icons.Default.Refresh,
+                                contentDescription = "Sincronizar reportes",
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                        }
+                    }
+
+                    if (!estadoSincronizacion.isNullOrBlank()) {
+                        Surface(
+                            shape = RoundedCornerShape(8.dp),
+                            color = MaterialTheme.colorScheme.secondaryContainer,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = estadoSincronizacion,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (casos.isEmpty()) {
+                item {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 32.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = "No hay casos registrados actualmente en San Joaquín.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+            } else {
                 items(casos, key = { it.id }) { caso ->
                     TarjetaCasoItem(
                         caso = caso,
-                        onCambiarEstado = onCambiarEstado
+                        onVerDetalle = { onSeleccionarCaso(caso.id) },
+                        onCambiarEstado = onCambiarEstado,
+                        onSolicitarEliminar = { casoAEliminar = caso }
                     )
                 }
+            }
 
-                item {
-                    Spacer(modifier = Modifier.height(64.dp))
+            item {
+                Spacer(modifier = Modifier.height(64.dp))
+            }
+    }
+}
+
+/**
+ * Tarjeta visual para mostrar el consumo de la API externa Open-Meteo (clima en San Joaquín)
+ * sin interferir con los reportes locales ni los microservicios propios.
+ */
+@Composable
+fun TarjetaClimaComunal(
+    climaState: ClimaUiState,
+    onRecargarClima: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Card(
+        modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.primaryContainer
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Clima en San Joaquín",
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                when {
+                    climaState.cargando -> {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(14.dp),
+                                strokeWidth = 2.dp
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "Consultando clima comunal...",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                    }
+                    climaState.clima != null -> {
+                        val c = climaState.clima
+                        Text(
+                            text = "${c.temperaturaCelsius}°C • ${c.descripcionClima} • Viento ${c.velocidadVientoKmh} km/h",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                        Text(
+                            text = c.alertaPatrullaje,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
+                    else -> {
+                        Text(
+                            text = climaState.errorMensaje ?: "Sin información meteorológica",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    }
                 }
+            }
+
+            IconButton(onClick = onRecargarClima) {
+                Icon(
+                    imageVector = Icons.Default.Refresh,
+                    contentDescription = "Actualizar clima",
+                    tint = MaterialTheme.colorScheme.onPrimaryContainer
+                )
             }
         }
     }
 }
 
 /**
- * Tarjeta individual para mostrar el detalle ordenado de un caso de seguridad.
+ * Tarjeta individual de cada caso de seguridad con soporte completo CRUD desde la interfaz.
  */
 @Composable
 fun TarjetaCasoItem(
     caso: CasoSeguridad,
+    onVerDetalle: () -> Unit,
     onCambiarEstado: (String) -> Unit,
+    onSolicitarEliminar: () -> Unit,
     modifier: Modifier = Modifier
-)
- {
+) {
     val iconoCategoria = obtenerIconoPorCategoria(caso.categoria)
     val colorBadge = obtenerColorPorCategoria(caso.categoria)
 
     Card(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(onClick = onVerDetalle),
         shape = RoundedCornerShape(12.dp),
         elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
         colors = CardDefaults.cardColors(
@@ -323,7 +376,6 @@ fun TarjetaCasoItem(
                 .fillMaxWidth()
                 .padding(16.dp)
         ) {
-            // Fila superior: ID y Badge de Categoría con ícono asignado
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -336,34 +388,47 @@ fun TarjetaCasoItem(
                     color = MaterialTheme.colorScheme.outline
                 )
 
-                Surface(
-                    shape = RoundedCornerShape(16.dp),
-                    color = colorBadge.copy(alpha = 0.15f)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Surface(
+                        shape = RoundedCornerShape(16.dp),
+                        color = colorBadge.copy(alpha = 0.15f)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = iconoCategoria,
+                                contentDescription = null,
+                                tint = colorBadge,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = caso.categoria.tituloMostrar,
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = colorBadge
+                            )
+                        }
+                    }
+
+                    IconButton(
+                        onClick = onSolicitarEliminar,
+                        modifier = Modifier.size(32.dp)
                     ) {
                         Icon(
-                            imageVector = iconoCategoria,
-                            contentDescription = null,
-                            tint = colorBadge,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = caso.categoria.tituloMostrar,
-                            style = MaterialTheme.typography.labelSmall,
-                            fontWeight = FontWeight.Bold,
-                            color = colorBadge
+                            imageVector = Icons.Default.Delete,
+                            contentDescription = "Eliminar caso ${caso.id}",
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
 
-            // Título del caso
             Text(
                 text = caso.titulo,
                 style = MaterialTheme.typography.titleMedium,
@@ -374,7 +439,6 @@ fun TarjetaCasoItem(
 
             Spacer(modifier = Modifier.height(4.dp))
 
-            // Descripción detallada
             Text(
                 text = caso.descripcion,
                 style = MaterialTheme.typography.bodySmall,
@@ -383,21 +447,29 @@ fun TarjetaCasoItem(
 
             Spacer(modifier = Modifier.height(8.dp))
 
-            Text(
-                text = when(caso.estado) {
-                    "Pendiente" -> "🟡 Estado: Pendiente"
-                    "En evaluación" -> "🔵 Estado: En evaluación"
-                    "Cerrado" -> "🟢 Estado: Cerrado"
-                    else -> "⚪ Estado: ${caso.estado}"
-                },
-                fontWeight = FontWeight.Bold
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = when (caso.estado) {
+                        "Pendiente" -> "🟡 Estado: Pendiente"
+                        "En evaluación" -> "🔵 Estado: En evaluación"
+                        "Cerrado" -> "🟢 Estado: Cerrado"
+                        else -> "⚪ Estado: ${caso.estado}"
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Bold
+                )
 
+                TextButton(onClick = { onCambiarEstado(caso.id) }) {
+                    Text("Cambiar estado", fontSize = 12.sp)
+                }
+            }
 
-
-            // Fila inferior con etiquetas de GPS y Foto si aplican
             if (caso.latitud != null || caso.fotoUri != null) {
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(8.dp))
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
@@ -419,7 +491,12 @@ fun TarjetaCasoItem(
                                 )
                                 Spacer(modifier = Modifier.width(4.dp))
                                 Text(
-                                    text = "GPS: ${String.format(Locale.getDefault(), "%.4f", caso.latitud)}, ${String.format(Locale.getDefault(), "%.4f", caso.longitud)}",
+                                    text = String.format(
+                                        Locale.getDefault(),
+                                        "GPS: %.4f, %.4f",
+                                        caso.latitud,
+                                        caso.longitud
+                                    ),
                                     fontSize = 11.sp,
                                     color = MaterialTheme.colorScheme.onSecondaryContainer
                                 )
@@ -437,7 +514,7 @@ fun TarjetaCasoItem(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.Edit,
+                                    painter = painterResource(id = R.drawable.ic_camara_evidencia),
                                     contentDescription = "Foto adjunta",
                                     modifier = Modifier.size(12.dp),
                                     tint = MaterialTheme.colorScheme.onTertiaryContainer
@@ -458,7 +535,8 @@ fun TarjetaCasoItem(
 }
 
 /**
- * 2. FormularioRegistroCaso: Vista para registrar un nuevo incidente comunitario.
+ * Formulario stateless para registrar un nuevo incidente comunitario con captura nativa
+ * de fotografía (Cámara + FileProvider) y ubicación real (GPS + geocodificación inversa).
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -473,6 +551,13 @@ fun FormularioRegistroCaso(
     onLimpiarClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val bitmapEvidencia = remember(formState.fotoUri) {
+        formState.fotoUri?.let { uriTexto ->
+            runCatching { decodificarBitmapDesdeUri(context, Uri.parse(uriTexto)) }.getOrNull()
+        }
+    }
+
     Column(
         modifier = modifier
             .fillMaxSize()
@@ -492,7 +577,7 @@ fun FormularioRegistroCaso(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 Text(
                     text = "Registrar Nuevo Incidente",
@@ -502,12 +587,11 @@ fun FormularioRegistroCaso(
                 )
 
                 Text(
-                    text = "Complete la información del incidente para alertar al equipo de seguridad de San Joaquín.",
+                    text = "Completa la información del incidente para alertar al equipo de seguridad de San Joaquín.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
-                // Campo: Título
                 OutlinedTextField(
                     value = formState.titulo,
                     onValueChange = onTituloChanged,
@@ -518,21 +602,19 @@ fun FormularioRegistroCaso(
                     shape = RoundedCornerShape(10.dp)
                 )
 
-                // Campo: Descripción
                 OutlinedTextField(
                     value = formState.descripcion,
                     onValueChange = onDescripcionChanged,
                     label = { Text("Descripción detallada") },
-                    placeholder = { Text("Describa lo sucedido, fecha, hora y detalles relevantes") },
+                    placeholder = { Text("Describe lo sucedido, fecha, hora y detalles relevantes") },
                     minLines = 3,
                     maxLines = 5,
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(10.dp)
                 )
 
-                // Selector de Categoría
                 Text(
-                    text = "Seleccione la categoría:",
+                    text = "Selecciona la categoría:",
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold
                 )
@@ -572,9 +654,8 @@ fun FormularioRegistroCaso(
                     }
                 }
 
-                // Botones requeridos: Cámara y GPS
                 Text(
-                    text = "Evidencia y Geolocalización:",
+                    text = "Evidencia Nativa y Geolocalización:",
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold
                 )
@@ -583,12 +664,11 @@ fun FormularioRegistroCaso(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    // Botón 1: Capturar Evidencia (Cámara)
                     Button(
                         onClick = onCapturarCamaraClick,
                         modifier = Modifier
                             .weight(1f)
-                            .height(48.dp),
+                            .height(50.dp),
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.tertiary,
@@ -596,24 +676,23 @@ fun FormularioRegistroCaso(
                         )
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Edit,
+                            painter = painterResource(id = R.drawable.ic_camara_evidencia),
                             contentDescription = "Cámara",
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Capturar Evidencia (Cámara)",
-                            fontSize = 10.sp,
+                            text = "Tomar Foto",
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.Bold
                         )
                     }
 
-                    // Botón 2: Registrar Ubicación (GPS)
                     Button(
                         onClick = onCapturarGpsClick,
                         modifier = Modifier
                             .weight(1f)
-                            .height(48.dp),
+                            .height(50.dp),
                         shape = RoundedCornerShape(12.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MaterialTheme.colorScheme.secondary,
@@ -627,32 +706,43 @@ fun FormularioRegistroCaso(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "Registrar Ubicación (GPS)",
-                            fontSize = 10.sp,
+                            text = "Capturar GPS",
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.Bold
                         )
                     }
                 }
 
-                // Indicadores de datos capturados
                 if (formState.latitud != null || formState.fotoUri != null) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(
                                 color = MaterialTheme.colorScheme.surfaceVariant,
-                                shape = RoundedCornerShape(8.dp)
+                                shape = RoundedCornerShape(10.dp)
                             )
-                            .padding(10.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
                         if (formState.latitud != null && formState.longitud != null) {
                             Text(
-                                text = "📍 GPS registrado: Lat ${formState.latitud}, Lng ${formState.longitud}",
+                                text = String.format(
+                                    Locale.getDefault(),
+                                    "📍 GPS: %.5f, %.5f",
+                                    formState.latitud,
+                                    formState.longitud
+                                ),
                                 style = MaterialTheme.typography.bodySmall,
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.primary
                             )
+                            if (!formState.direccionDetectada.isNullOrBlank()) {
+                                Text(
+                                    text = "📌 Dirección: ${formState.direccionDetectada}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
 
                         if (formState.fotoUri != null) {
@@ -662,11 +752,21 @@ fun FormularioRegistroCaso(
                                 fontWeight = FontWeight.Bold,
                                 color = MaterialTheme.colorScheme.tertiary
                             )
+                            bitmapEvidencia?.let { bmp ->
+                                Image(
+                                    bitmap = bmp.asImageBitmap(),
+                                    contentDescription = "Evidencia capturada",
+                                    contentScale = ContentScale.Crop,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(140.dp)
+                                        .clip(RoundedCornerShape(8.dp))
+                                )
+                            }
                         }
                     }
                 }
 
-                // Mensaje de error si la validación falla
                 if (formState.mensajeError != null) {
                     Text(
                         text = formState.mensajeError,
@@ -676,11 +776,8 @@ fun FormularioRegistroCaso(
                     )
                 }
 
-                // Mensaje de éxito al registrar
                 if (formState.registroExitoso) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             imageVector = Icons.Default.CheckCircle,
                             contentDescription = "Éxito",
@@ -696,9 +793,6 @@ fun FormularioRegistroCaso(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(8.dp))
-
-                // Botón principal de guardado del incidente
                 BotonCargando(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -719,37 +813,23 @@ fun FormularioRegistroCaso(
     }
 }
 
-/**
- * Función auxiliar para asignar íconos representativos según la categoría.
- */
-private fun obtenerIconoPorCategoria(categoria: CategoriaCaso): ImageVector {
-    return when (categoria) {
-        CategoriaCaso.ROBO -> Icons.Default.Warning
-        CategoriaCaso.PERRO_PERDIDO -> Icons.Default.Search
-        CategoriaCaso.RUIDOS_MOLESTOS -> Icons.Default.Notifications
-        CategoriaCaso.ACCIDENTE -> Icons.Default.LocationOn
-        CategoriaCaso.OTRO -> Icons.Default.Info
-    }
+private fun obtenerIconoPorCategoria(categoria: CategoriaCaso): ImageVector = when (categoria) {
+    CategoriaCaso.ROBO -> Icons.Default.Warning
+    CategoriaCaso.PERRO_PERDIDO -> Icons.Default.Search
+    CategoriaCaso.RUIDOS_MOLESTOS -> Icons.Default.Notifications
+    CategoriaCaso.ACCIDENTE -> Icons.Default.LocationOn
+    CategoriaCaso.OTRO -> Icons.Default.Info
 }
 
-/**
- * Función auxiliar para asignar colores representativos según la categoría.
- */
-private fun obtenerColorPorCategoria(categoria: CategoriaCaso): Color {
-    return when (categoria) {
-        CategoriaCaso.ROBO -> Color(0xFFD32F2F)            // Rojo alerta
-        CategoriaCaso.PERRO_PERDIDO -> Color(0xFFE65100)   // Naranja
-        CategoriaCaso.RUIDOS_MOLESTOS -> Color(0xFF7B1FA2) // Púrpura
-        CategoriaCaso.ACCIDENTE -> Color(0xFFC2185B)       // Magenta
-        CategoriaCaso.OTRO -> Color(0xFF1976D2)            // Azul informativo
-    }
+private fun obtenerColorPorCategoria(categoria: CategoriaCaso): Color = when (categoria) {
+    CategoriaCaso.ROBO -> Color(0xFFC62828)
+    CategoriaCaso.PERRO_PERDIDO -> Color(0xFFD97706)
+    CategoriaCaso.RUIDOS_MOLESTOS -> Color(0xFF6A1B9A)
+    CategoriaCaso.ACCIDENTE -> Color(0xFFAD1457)
+    CategoriaCaso.OTRO -> Color(0xFF0D3B66)
 }
 
-// -----------------------------------------------------------------------------
-// Vistas Previas (@Preview)
-// -----------------------------------------------------------------------------
-
-@Preview(showBackground = true, name = "Dashboard Casos - Lista")
+@Preview(showBackground = true, name = "Dashboard Casos")
 @Composable
 fun DashboardCasosPreview() {
     MyApplicationTheme {
@@ -761,47 +841,26 @@ fun DashboardCasosPreview() {
                     descripcion = "Sustracción de pertenencias a transeúnte en Av. Las Industrias.",
                     categoria = CategoriaCaso.ROBO,
                     latitud = -33.4831,
-                    longitud = -70.6272,
-                    fotoUri = "foto.jpg"
-                ),
-
-                CasoSeguridad(
-                    id = "CASO-002",
-                    titulo = "Perro extraviado en plaza",
-                    descripcion = "Mascota vista rondando sin collar cerca del parque central.",
-                    categoria = CategoriaCaso.PERRO_PERDIDO
+                    longitud = -70.6272
                 )
             ),
-            onCambiarEstado = {}
-
-        )
-    }
-}
-
-@Preview(showBackground = true, name = "Formulario Registro Caso")
-@Composable
-fun FormularioRegistroCasoPreview() {
-    MyApplicationTheme {
-        FormularioRegistroCaso(
-            formState = FormularioCasoUiState(
-                titulo = "Foco de ruidos molestos",
-                descripcion = "Música a alto volumen durante la madrugada."
+            climaState = ClimaUiState(
+                cargando = false,
+                clima = ClimaComunal(
+                    temperaturaCelsius = 21.5,
+                    velocidadVientoKmh = 11.0,
+                    descripcionClima = "Cielo despejado",
+                    alertaPatrullaje = "Condiciones óptimas para patrullaje preventivo"
+                )
             ),
-            onTituloChanged = {},
-            onDescripcionChanged = {},
-            onCategoriaSelected = {},
-            onCapturarGpsClick = {},
-            onCapturarCamaraClick = {},
-            onGuardarCasoClick = {},
-            onLimpiarClick = {}
+            estadoSincronizacion = "Sincronizado con el servidor municipal",
+            casoDetalle = null,
+            onSeleccionarCaso = {},
+            onCerrarDetalle = {},
+            onCambiarEstado = {},
+            onEliminarCaso = {},
+            onRecargarCasos = {},
+            onRecargarClima = {}
         )
-    }
-}
-
-@Preview(showBackground = true, name = "Pantalla Completa Casos")
-@Composable
-fun CasosScreenPreview() {
-    MyApplicationTheme {
-        CasosScreen()
     }
 }

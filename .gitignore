@@ -1,6 +1,7 @@
 *.iml
 .gradle
 /local.properties
+local.properties
 /.idea/caches
 /.idea/libraries
 /.idea/modules.xml
@@ -12,4 +13,12 @@
 /captures
 .externalNativeBuild
 .cxx
-local.properties
+
+# Backend Spring Boot artefactos temporales
+backend/target/
+backend/*.log
+
+# Permitir explicitamente el Keystore y el APK firmado para entrega institucional
+!security_muni_release.jks
+!app-release.apk
+!app/build/outputs/apk/release/app-release.apk
