@@ -6,7 +6,7 @@ import com.google.gson.annotations.SerializedName
 
 /**
  * Objeto de Transferencia de Datos (DTO) para sincronizar casos de seguridad
- * con el microservicio Spring Boot (`/api/casos`).
+ * con el backend externo en Docker (`/api/casos`).
  */
 data class CasoDto(
     @SerializedName("id") val id: String,
@@ -16,14 +16,21 @@ data class CasoDto(
     @SerializedName("latitud") val latitud: Double? = null,
     @SerializedName("longitud") val longitud: Double? = null,
     @SerializedName("fotoUri") val fotoUri: String? = null,
-    @SerializedName("estado") val estado: String = "Pendiente"
+    @SerializedName("estado") val estado: String = "Pendiente",
+    @SerializedName("fechaRegistro") val fechaRegistro: String? = null
 ) {
     /**
-     * Convierte este DTO de red al modelo de dominio [CasoSeguridad].
+     * Convierte este DTO de red al modelo de dominio [CasoSeguridad],
+     * normalizando etiquetas históricas de estado hacia `Pendiente`, `En Proceso` o `Resuelto`.
      */
     fun toDomain(): CasoSeguridad {
         val categoriaEnum = runCatching { CategoriaCaso.valueOf(categoria) }
             .getOrDefault(CategoriaCaso.OTRO)
+        val estadoNormalizado = when (estado.trim()) {
+            "En evaluación", "En evaluacion", "En revision", "En Proceso" -> "En Proceso"
+            "Cerrado", "Resuelto" -> "Resuelto"
+            else -> "Pendiente"
+        }
         return CasoSeguridad(
             id = id,
             titulo = titulo,
@@ -32,14 +39,12 @@ data class CasoDto(
             latitud = latitud,
             longitud = longitud,
             fotoUri = fotoUri,
-            estado = estado
+            estado = estadoNormalizado,
+            fechaRegistro = fechaRegistro.orEmpty()
         )
     }
 
     companion object {
-        /**
-         * Convierte un modelo de dominio [CasoSeguridad] hacia su representación [CasoDto].
-         */
         fun fromDomain(caso: CasoSeguridad): CasoDto = CasoDto(
             id = caso.id,
             titulo = caso.titulo,
@@ -48,7 +53,8 @@ data class CasoDto(
             latitud = caso.latitud,
             longitud = caso.longitud,
             fotoUri = caso.fotoUri,
-            estado = caso.estado
+            estado = caso.estado,
+            fechaRegistro = caso.fechaRegistro.ifBlank { null }
         )
     }
 }

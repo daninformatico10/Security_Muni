@@ -1,0 +1,38 @@
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: security_muni_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: security_muni_db
+      POSTGRES_USER: muni_admin
+      POSTGRES_PASSWORD: muni_secret_2026
+    ports:
+      - "5433:5432"
+    volumes:
+      - security_muni_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U muni_admin -d security_muni_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: security_muni_api
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/security_muni_db
+      SPRING_DATASOURCE_USERNAME: muni_admin
+      SPRING_DATASOURCE_PASSWORD: muni_secret_2026
+      SERVER_PORT: 8080
+    ports:
+      - "8080:8080"
+
+volumes:
+  security_muni_pgdata:

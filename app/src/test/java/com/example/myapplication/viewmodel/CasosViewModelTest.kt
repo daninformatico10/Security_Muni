@@ -108,14 +108,15 @@ class CasosViewModelTest {
 
     @Test
     fun `guardarCasoDesdeFormulario crea caso con GPS y foto y llama a repository`() {
-        val casoEsperado = casosEjemplo.first()
-        coEvery { repository.crearCaso(any()) } returns Result.success(
-            ResultadoOperacion(
-                datos = casoEsperado,
-                sincronizadoConServidor = true,
-                mensaje = "Incidente registrado y sincronizado con el servidor"
+        coEvery { repository.crearCaso(any()) } answers {
+            Result.success(
+                ResultadoOperacion(
+                    datos = firstArg(),
+                    sincronizadoConServidor = true,
+                    mensaje = "Caso guardado en servidor"
+                )
             )
-        )
+        }
         coEvery { repository.obtenerDireccionCoordenadas(any(), any()) } returns Result.success("Av. Santa Rosa 123, San Joaquín")
 
         val viewModel = CasosViewModel(repository)
@@ -142,24 +143,24 @@ class CasosViewModelTest {
     }
 
     @Test
-    fun `cambiarEstadoCaso rota entre Pendiente, En evaluacion y Cerrado`() {
-        coEvery { repository.actualizarCaso(any()) } answers {
+    fun `cambiarEstadoCaso rota entre Pendiente, En Proceso y Resuelto`() {
+        coEvery { repository.actualizarCaso(any(), any()) } answers {
             val casoArg = firstArg<CasoSeguridad>()
-            Result.success(ResultadoOperacion(casoArg, true, "Estado actualizado en el servidor"))
+            Result.success(ResultadoOperacion(casoArg, true, "Estado actualizado en servidor"))
         }
 
         val viewModel = CasosViewModel(repository)
 
         viewModel.cambiarEstadoCaso("CASO-001")
-        assertEquals("En evaluación", viewModel.casos.value.first { it.id == "CASO-001" }.estado)
+        assertEquals("En Proceso", viewModel.casos.value.first { it.id == "CASO-001" }.estado)
 
         viewModel.cambiarEstadoCaso("CASO-001")
-        assertEquals("Cerrado", viewModel.casos.value.first { it.id == "CASO-001" }.estado)
+        assertEquals("Resuelto", viewModel.casos.value.first { it.id == "CASO-001" }.estado)
 
         viewModel.cambiarEstadoCaso("CASO-001")
         assertEquals("Pendiente", viewModel.casos.value.first { it.id == "CASO-001" }.estado)
 
-        coVerify(exactly = 3) { repository.actualizarCaso(any()) }
+        coVerify(exactly = 3) { repository.actualizarCaso(any(), true) }
     }
 
     @Test

@@ -17,6 +17,8 @@ local.properties
 # Backend Spring Boot artefactos temporales
 backend/target/
 backend/*.log
+backend-docker/target/
+backend-docker/*.log
 
 # Permitir explicitamente el Keystore y el APK firmado para entrega institucional
 !security_muni_release.jks

@@ -1,6 +1,8 @@
 package com.example.myapplication.ui
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -20,8 +22,8 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ElevatedCard
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -38,7 +40,9 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -48,13 +52,13 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.myapplication.R
 import com.example.myapplication.ui.theme.MyApplicationTheme
 import com.example.myapplication.viewmodel.LoginUiState
 import com.example.myapplication.viewmodel.LoginViewModel
 
 /**
- * Pantalla contenedora con estado para el inicio de sesión de `Security_Muni`.
- * Se conecta con [LoginViewModel] mediante [StateFlow] para mantener la vista desacoplada.
+ * Pantalla contenedora de autenticación de `Security_Muni` bajo Material 3.
  */
 @Composable
 fun LoginScreen(
@@ -76,8 +80,8 @@ fun LoginScreen(
 }
 
 /**
- * Componente stateless de la pantalla de inicio de sesión.
- * Facilita pruebas de interfaz, vistas previas y cumplimiento estricto de MVVM.
+ * Vista stateless de inicio de sesión con encabezado institucional azul marino,
+ * tarjeta elevada Material 3 y retroalimentación clara de estado.
  */
 @Composable
 fun LoginContent(
@@ -92,26 +96,27 @@ fun LoginContent(
     var mostrarPassword by rememberSaveable { mutableStateOf(false) }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         modifier = modifier.fillMaxSize()
     ) { innerPadding ->
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
-                .padding(horizontal = 24.dp, vertical = 16.dp)
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 22.dp, vertical = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            HeaderSection()
+            HeaderSectionInstitucional()
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(18.dp))
 
-            Card(
+            ElevatedCard(
                 modifier = Modifier.fillMaxWidth(),
-                elevation = CardDefaults.cardElevation(defaultElevation = 6.dp),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(
+                elevation = CardDefaults.elevatedCardElevation(defaultElevation = 6.dp),
+                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.elevatedCardColors(
                     containerColor = MaterialTheme.colorScheme.surface
                 )
             ) {
@@ -122,46 +127,37 @@ fun LoginContent(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
-                        text = "Iniciar Sesión",
+                        text = "Acceso Operativo",
                         style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.ExtraBold,
                         color = MaterialTheme.colorScheme.primary
                     )
 
                     Text(
-                        text = "Ingresa tus credenciales para acceder al sistema comunal",
+                        text = "Ingresa con tu cuenta institucional para gestionar reportes comunales",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(top = 4.dp, bottom = 20.dp)
+                        modifier = Modifier.padding(top = 4.dp, bottom = 18.dp)
                     )
 
                     OutlinedTextField(
                         value = uiState.usernameInput,
                         onValueChange = onUsernameChanged,
                         label = { Text("Usuario o Correo") },
-                        placeholder = { Text("Tu correo o nombre de usuario") },
+                        placeholder = { Text("Ej: admin o inspector@muni.demo") },
                         singleLine = true,
                         isError = uiState.usernameError != null,
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Default.Person,
-                                contentDescription = "Ícono de usuario",
+                                contentDescription = "Usuario",
                                 tint = if (uiState.usernameError != null) {
                                     MaterialTheme.colorScheme.error
                                 } else {
                                     MaterialTheme.colorScheme.primary
                                 }
                             )
-                        },
-                        trailingIcon = {
-                            if (uiState.usernameError != null) {
-                                Icon(
-                                    imageVector = Icons.Default.Warning,
-                                    contentDescription = "Error en usuario",
-                                    tint = MaterialTheme.colorScheme.error
-                                )
-                            }
                         },
                         keyboardOptions = KeyboardOptions(
                             keyboardType = KeyboardType.Text,
@@ -193,7 +189,7 @@ fun LoginContent(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(16.dp))
+                    Spacer(modifier = Modifier.height(14.dp))
 
                     OutlinedTextField(
                         value = uiState.passwordInput,
@@ -210,7 +206,7 @@ fun LoginContent(
                         leadingIcon = {
                             Icon(
                                 imageVector = Icons.Default.Lock,
-                                contentDescription = "Ícono de contraseña",
+                                contentDescription = "Contraseña",
                                 tint = if (uiState.passwordError != null) {
                                     MaterialTheme.colorScheme.error
                                 } else {
@@ -253,15 +249,15 @@ fun LoginContent(
                         }
                     }
 
-                    Spacer(modifier = Modifier.height(20.dp))
+                    Spacer(modifier = Modifier.height(18.dp))
 
                     if (uiState.generalError != null) {
                         Surface(
                             color = MaterialTheme.colorScheme.errorContainer,
-                            shape = RoundedCornerShape(8.dp),
+                            shape = RoundedCornerShape(10.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(bottom = 16.dp)
+                                .padding(bottom = 14.dp)
                         ) {
                             Row(
                                 modifier = Modifier.padding(12.dp),
@@ -269,7 +265,7 @@ fun LoginContent(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Warning,
-                                    contentDescription = "Alerta general",
+                                    contentDescription = "Alerta",
                                     tint = MaterialTheme.colorScheme.onErrorContainer
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
@@ -284,11 +280,11 @@ fun LoginContent(
 
                     if (uiState.isLoginSuccessful) {
                         Surface(
-                            color = Color(0xFFE8F5E9),
-                            shape = RoundedCornerShape(8.dp),
+                            color = Color(0xFFD1FAE5),
+                            shape = RoundedCornerShape(10.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(bottom = 16.dp)
+                                .padding(bottom = 14.dp)
                         ) {
                             Row(
                                 modifier = Modifier.padding(12.dp),
@@ -296,23 +292,16 @@ fun LoginContent(
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.CheckCircle,
-                                    contentDescription = "Éxito",
-                                    tint = Color(0xFF2E7D32)
+                                    contentDescription = "Acceso concedido",
+                                    tint = Color(0xFF047857)
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
-                                Column {
-                                    Text(
-                                        text = "¡Inicio de sesión exitoso!",
-                                        color = Color(0xFF1B5E20),
-                                        fontWeight = FontWeight.Bold,
-                                        style = MaterialTheme.typography.bodyMedium
-                                    )
-                                    Text(
-                                        text = "Bienvenido a Security Muni San Joaquín",
-                                        color = Color(0xFF2E7D32),
-                                        style = MaterialTheme.typography.bodySmall
-                                    )
-                                }
+                                Text(
+                                    text = "Acceso verificado • Conectando con central municipal",
+                                    color = Color(0xFF047857),
+                                    fontWeight = FontWeight.Bold,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
                             }
                         }
                     }
@@ -321,19 +310,19 @@ fun LoginContent(
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(50.dp),
-                        texto = "INGRESAR",
+                        texto = "INGRESAR AL PANEL",
                         cargandoExterno = uiState.isLoading,
                         onClick = onLoginClick
                     )
 
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
 
                     TextButton(
                         onClick = onRegisterClick,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text(
-                            text = "¿No tienes cuenta? Regístrate aquí",
+                            text = "¿Nuevo operador o vecino? Crear cuenta",
                             style = MaterialTheme.typography.bodyMedium,
                             fontWeight = FontWeight.Bold
                         )
@@ -342,7 +331,7 @@ fun LoginContent(
                     if (uiState.isLoginSuccessful || uiState.generalError != null ||
                         uiState.usernameError != null || uiState.passwordError != null
                     ) {
-                        Spacer(modifier = Modifier.height(8.dp))
+                        Spacer(modifier = Modifier.height(6.dp))
                         OutlinedButton(
                             onClick = onResetClick,
                             modifier = Modifier
@@ -351,16 +340,16 @@ fun LoginContent(
                             shape = RoundedCornerShape(12.dp),
                             colors = ButtonDefaults.outlinedButtonColors()
                         ) {
-                            Text(text = "Limpiar Formulario")
+                            Text(text = "Limpiar campos")
                         }
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(18.dp))
 
             Text(
-                text = "Security Muni v1.0 • Sistema Comunal de Seguridad\nMunicipalidad de San Joaquín",
+                text = "Security Muni • Gestión de Seguridad Pública Municipal\nDatos demostrativos anonimizados (MVP Académico)",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
@@ -370,43 +359,60 @@ fun LoginContent(
 }
 
 @Composable
-private fun HeaderSection() {
-    Column(
-        horizontalAlignment = Alignment.CenterHorizontally
+private fun HeaderSectionInstitucional() {
+    ElevatedCard(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(22.dp),
+        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 4.dp)
     ) {
-        Surface(
-            shape = RoundedCornerShape(20.dp),
-            color = MaterialTheme.colorScheme.primaryContainer,
-            modifier = Modifier.size(72.dp)
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(
+                    brush = Brush.linearGradient(
+                        colors = listOf(
+                            Color(0xFF0A2E52),
+                            Color(0xFF165A8E)
+                        )
+                    )
+                )
+                .padding(vertical = 22.dp, horizontal = 20.dp),
+            contentAlignment = Alignment.Center
         ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.Center
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Lock,
-                    contentDescription = "Escudo Security Muni",
-                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.size(40.dp)
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = Color.White.copy(alpha = 0.14f),
+                    modifier = Modifier.size(68.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center) {
+                        Icon(
+                            painter = painterResource(id = R.drawable.ic_launcher_foreground),
+                            contentDescription = "Escudo Security Muni",
+                            tint = Color.Unspecified,
+                            modifier = Modifier.size(58.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Text(
+                    text = "Security Muni",
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = Color.White
+                )
+
+                Text(
+                    text = "Dirección de Seguridad Municipal • San Joaquín",
+                    style = MaterialTheme.typography.bodySmall,
+                    fontWeight = FontWeight.Medium,
+                    color = Color(0xFFD7E6F7),
+                    textAlign = TextAlign.Center
                 )
             }
         }
-
-        Spacer(modifier = Modifier.height(12.dp))
-
-        Text(
-            text = "Security Muni",
-            style = MaterialTheme.typography.headlineMedium,
-            fontWeight = FontWeight.ExtraBold,
-            color = MaterialTheme.colorScheme.primary
-        )
-
-        Text(
-            text = "Municipalidad de San Joaquín",
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Medium,
-            color = MaterialTheme.colorScheme.secondary
-        )
     }
 }
 
@@ -416,23 +422,6 @@ fun LoginScreenPreview() {
     MyApplicationTheme {
         LoginContent(
             uiState = LoginUiState(),
-            onUsernameChanged = {},
-            onPasswordChanged = {},
-            onLoginClick = {},
-            onResetClick = {}
-        )
-    }
-}
-
-@Preview(showBackground = true, name = "Estado con Errores")
-@Composable
-fun LoginScreenErrorPreview() {
-    MyApplicationTheme {
-        LoginContent(
-            uiState = LoginUiState(
-                usernameError = "El nombre de usuario es obligatorio",
-                passwordError = "La contraseña es obligatoria"
-            ),
             onUsernameChanged = {},
             onPasswordChanged = {},
             onLoginClick = {},

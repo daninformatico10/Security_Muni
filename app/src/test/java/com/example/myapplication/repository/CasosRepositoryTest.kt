@@ -115,11 +115,11 @@ class CasosRepositoryTest {
         val creadoOffline = repository.crearCaso(casoDominio).getOrThrow()
         assertFalse(creadoOffline.sincronizadoConServidor)
 
-        val actualizado = casoDominio.copy(estado = "Cerrado")
+        val actualizado = casoDominio.copy(estado = "Resuelto")
         coEvery { apiService.actualizarCaso("CASO-100", any()) } returns CasoDto.fromDomain(actualizado)
         val actOnline = repository.actualizarCaso(actualizado).getOrThrow()
         assertTrue(actOnline.sincronizadoConServidor)
-        assertEquals("Cerrado", actOnline.datos.estado)
+        assertEquals("Resuelto", actOnline.datos.estado)
 
         coEvery { apiService.actualizarCaso("CASO-100", any()) } throws IOException("Sin red")
         val actOffline = repository.actualizarCaso(actualizado).getOrThrow()

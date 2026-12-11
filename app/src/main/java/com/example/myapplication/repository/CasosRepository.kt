@@ -11,13 +11,8 @@ import com.example.myapplication.network.dto.CasoDto
 import kotlinx.coroutines.CancellationException
 
 /**
- * Resultado de una operación de sincronización entre el microservicio Spring Boot
- * y la base de datos local Room.
- *
- * @property datos Valor obtenido tras la operación.
- * @property sincronizadoConServidor `true` si respondió el microservicio Spring Boot;
- * `false` si se utilizó el respaldo offline de Room.
- * @property mensaje Mensaje descriptivo del estado de sincronización para la UI.
+ * Resultado de una operación de sincronización entre el backend externo en Docker
+ * y la caché local Room.
  */
 data class ResultadoOperacion<T>(
     val datos: T,
@@ -26,11 +21,8 @@ data class ResultadoOperacion<T>(
 )
 
 /**
- * Repositorio principal para la gestión de incidentes de seguridad comunal ([CasoSeguridad]),
- * condiciones climáticas (Open-Meteo) y geocodificación inversa (Nominatim).
- *
- * Implementa tolerancia a fallos y respaldo offline con Room ([CasoDao]) ante indisponibilidad
- * del servidor Spring Boot.
+ * Repositorio principal para la gestión CRUD de casos de seguridad comunal ([CasoSeguridad])
+ * contra la API REST externa en Docker (`http://10.0.2.2:8080/`), usando Room como caché de respaldo.
  */
 class CasosRepository(
     private val casoDao: CasoDao,
@@ -40,8 +32,7 @@ class CasosRepository(
 ) {
 
     /**
-     * Obtiene el listado de casos de seguridad desde `GET /api/casos`.
-     * Si el backend no responde, lee desde Room o siembra los casos iniciales de San Joaquín.
+     * Lista y refresca los casos desde `GET /api/casos` en la base de datos externa.
      */
     suspend fun obtenerCasos(): Result<ResultadoOperacion<List<CasoSeguridad>>> {
         return try {
@@ -76,8 +67,7 @@ class CasosRepository(
     }
 
     /**
-     * Consulta el detalle actualizado de un incidente (`GET /api/casos/{id}`),
-     * con respaldo en Room SQLite.
+     * Consulta el detalle actualizado de un incidente (`GET /api/casos/{id}`).
      */
     suspend fun obtenerDetalleCaso(id: String): Result<CasoSeguridad> {
         return try {
@@ -97,10 +87,10 @@ class CasosRepository(
     }
 
     /**
-     * Registra un nuevo caso en Room y lo envía al microservicio (`POST /api/casos`).
+     * Crea un nuevo caso enviándolo a la base de datos externa (`POST /api/casos`)
+     * y actualizando la caché local Room.
      */
     suspend fun crearCaso(caso: CasoSeguridad): Result<ResultadoOperacion<CasoSeguridad>> {
-        casoDao.insertarCaso(caso)
         return try {
             val creadoRemoto = apiService.crearCaso(CasoDto.fromDomain(caso)).toDomain()
             casoDao.insertarCaso(creadoRemoto)
@@ -108,86 +98,92 @@ class CasosRepository(
                 ResultadoOperacion(
                     datos = creadoRemoto,
                     sincronizadoConServidor = true,
-                    mensaje = "Incidente registrado y sincronizado con el servidor"
+                    mensaje = "Caso guardado en servidor"
                 )
             )
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
+            casoDao.insertarCaso(caso)
             Result.success(
                 ResultadoOperacion(
                     datos = caso,
                     sincronizadoConServidor = false,
-                    mensaje = "Incidente guardado localmente (servidor fuera de línea)"
+                    mensaje = "Sin conexión al servidor: caso respaldado localmente"
                 )
             )
         }
     }
 
     /**
-     * Actualiza un caso existente (estado o datos) en Room y vía `PUT /api/casos/{id}`.
+     * Actualiza un caso existente (edición o cambio de estado) vía `PUT /api/casos/{id}`.
      */
-    suspend fun actualizarCaso(caso: CasoSeguridad): Result<ResultadoOperacion<CasoSeguridad>> {
-        casoDao.insertarCaso(caso)
+    suspend fun actualizarCaso(
+        caso: CasoSeguridad,
+        esCambioDeEstado: Boolean = false
+    ): Result<ResultadoOperacion<CasoSeguridad>> {
         return try {
             val actualizadoRemoto = apiService.actualizarCaso(caso.id, CasoDto.fromDomain(caso)).toDomain()
             casoDao.insertarCaso(actualizadoRemoto)
+            val msg = if (esCambioDeEstado) {
+                "Estado actualizado en servidor"
+            } else {
+                "Caso actualizado en servidor"
+            }
             Result.success(
                 ResultadoOperacion(
                     datos = actualizadoRemoto,
                     sincronizadoConServidor = true,
-                    mensaje = "Estado actualizado en el servidor"
+                    mensaje = msg
                 )
             )
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
+            casoDao.insertarCaso(caso)
             Result.success(
                 ResultadoOperacion(
                     datos = caso,
                     sincronizadoConServidor = false,
-                    mensaje = "Estado actualizado localmente (Room)"
+                    mensaje = "Sin conexión al servidor: cambio guardado localmente"
                 )
             )
         }
     }
 
     /**
-     * Elimina un reporte de la base local y solicita su borrado remoto (`DELETE /api/casos/{id}`).
+     * Elimina un caso de la base de datos externa (`DELETE /api/casos/{id}`) y de Room.
      */
     suspend fun eliminarCaso(id: String): Result<ResultadoOperacion<Unit>> {
-        casoDao.eliminarPorId(id)
         return try {
             val respuesta = apiService.eliminarCaso(id)
+            casoDao.eliminarPorId(id)
             val sincronizado = respuesta.isSuccessful
             Result.success(
                 ResultadoOperacion(
                     datos = Unit,
                     sincronizadoConServidor = sincronizado,
                     mensaje = if (sincronizado) {
-                        "Reporte eliminado del servidor y dispositivo"
+                        "Caso eliminado de la base de datos"
                     } else {
-                        "Reporte eliminado localmente (código ${respuesta.code()})"
+                        "Error HTTP ${respuesta.code()}: eliminado localmente"
                     }
                 )
             )
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {
+            casoDao.eliminarPorId(id)
             Result.success(
                 ResultadoOperacion(
                     datos = Unit,
                     sincronizadoConServidor = false,
-                    mensaje = "Reporte eliminado localmente (servidor fuera de línea)"
+                    mensaje = "Sin conexión al servidor: eliminado en caché local"
                 )
             )
         }
     }
 
-    /**
-     * Consume la API pública Open-Meteo (`GET v1/forecast`) para informar el clima actual
-     * de San Joaquín sin interferir con los datos locales ni el backend propio.
-     */
     suspend fun obtenerClimaComunal(
         latitud: Double = LATITUD_SAN_JOAQUIN,
         longitud: Double = LONGITUD_SAN_JOAQUIN
@@ -221,10 +217,6 @@ class CasosRepository(
         }
     }
 
-    /**
-     * Consume la API pública Nominatim OpenStreetMap (`GET reverse`) para obtener la dirección
-     * exacta a partir de coordenadas capturadas por GPS o mapa.
-     */
     suspend fun obtenerDireccionCoordenadas(
         latitud: Double,
         longitud: Double
@@ -259,34 +251,37 @@ class CasosRepository(
 
         val CASOS_INICIALES = listOf(
             CasoSeguridad(
-                id = "CASO-001",
-                titulo = "Intento de robo en Av. Las Industrias",
-                descripcion = "Individuo sospechoso intentó forzar la chapa de un vehículo estacionado frente al N° 4500.",
+                id = "CASO-101",
+                titulo = "Vehículo sospechoso en Av. Las Industrias",
+                descripcion = "Reporte vecinal anonimizado: automóvil detenido frente a acceso peatonal del sector norte.",
                 categoria = CategoriaCaso.ROBO,
                 latitud = -33.4831,
                 longitud = -70.6272,
                 fotoUri = null,
-                estado = "Pendiente"
+                estado = "Pendiente",
+                fechaRegistro = "11/12/2026 11:40"
             ),
             CasoSeguridad(
-                id = "CASO-002",
-                titulo = "Ruidos molestos en pasaje Los Olivos",
-                descripcion = "Música a alto volumen y alteración del orden público pasadas las 02:00 AM.",
+                id = "CASO-102",
+                titulo = "Ruidos molestos en plaza interior Los Olivos",
+                descripcion = "Aviso preventivo nocturno por música amplificada en espacio público.",
                 categoria = CategoriaCaso.RUIDOS_MOLESTOS,
                 latitud = -33.4880,
                 longitud = -70.6210,
                 fotoUri = null,
-                estado = "En evaluación"
+                estado = "En Proceso",
+                fechaRegistro = "11/12/2026 10:15"
             ),
             CasoSeguridad(
-                id = "CASO-003",
-                titulo = "Colisión leve en Av. Santa Rosa",
-                descripcion = "Choque por alcance en la intersección con Salvador Allende. Sin heridos graves.",
+                id = "CASO-103",
+                titulo = "Alcance vehicular leve en Av. Santa Rosa",
+                descripcion = "Colisión menor en intersección Salvador Allende sin lesionados. Tránsito despejado.",
                 categoria = CategoriaCaso.ACCIDENTE,
                 latitud = -33.4910,
                 longitud = -70.6350,
                 fotoUri = null,
-                estado = "Pendiente"
+                estado = "Resuelto",
+                fechaRegistro = "11/12/2026 09:05"
             )
         )
     }

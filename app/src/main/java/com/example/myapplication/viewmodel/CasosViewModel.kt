@@ -10,11 +10,16 @@ import com.example.myapplication.model.CategoriaCaso
 import com.example.myapplication.model.ClimaComunal
 import com.example.myapplication.network.RetrofitClient
 import com.example.myapplication.repository.CasosRepository
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 import java.util.UUID
 
@@ -43,43 +48,40 @@ data class ClimaUiState(
 )
 
 /**
- * ViewModel principal que gestiona los casos de seguridad comunal de San Joaquín,
- * su sincronización CRUD con el microservicio Spring Boot / Room y el consumo de APIs externas
- * (clima comunal y geocodificación inversa).
+ * ViewModel principal que gestiona el CRUD completo de casos de seguridad comunal
+ * contra el backend externo en Docker (PostgreSQL + Swagger UI), estados de carga,
+ * notificaciones Snackbar y consumo de APIs externas.
  */
 class CasosViewModel(
     private val repository: CasosRepository
 ) : ViewModel() {
 
     private val _casos = MutableStateFlow<List<CasoSeguridad>>(emptyList())
-
-    /** Lista reactiva de reportes de seguridad visibles en Dashboard y Mapa. */
     val casos: StateFlow<List<CasoSeguridad>> = _casos.asStateFlow()
 
     private val _formularioState = MutableStateFlow(FormularioCasoUiState())
-
-    /** Estado reactivo del formulario de ingreso de incidentes. */
     val formularioState: StateFlow<FormularioCasoUiState> = _formularioState.asStateFlow()
 
     private val _climaState = MutableStateFlow(ClimaUiState(cargando = true))
-
-    /** Estado climático actual en San Joaquín obtenido desde la API externa Open-Meteo. */
     val climaState: StateFlow<ClimaUiState> = _climaState.asStateFlow()
 
     private val _estadoSincronizacion = MutableStateFlow<String?>(null)
-
-    /** Mensaje informativo sobre si los datos provienen del servidor Spring Boot o de Room local. */
     val estadoSincronizacion: StateFlow<String?> = _estadoSincronizacion.asStateFlow()
 
-    private val _casoDetalle = MutableStateFlow<CasoSeguridad?>(null)
+    private val _sincronizadoOnline = MutableStateFlow(false)
+    val sincronizadoOnline: StateFlow<Boolean> = _sincronizadoOnline.asStateFlow()
 
-    /** Caso seleccionado para inspección detallada (`GET /api/casos/{id}`). */
+    private val _isLoading = MutableStateFlow(false)
+    val isLoading: StateFlow<Boolean> = _isLoading.asStateFlow()
+
+    private val _casoDetalle = MutableStateFlow<CasoSeguridad?>(null)
     val casoDetalle: StateFlow<CasoSeguridad?> = _casoDetalle.asStateFlow()
 
     private val _direccionMapa = MutableStateFlow<String?>(null)
-
-    /** Dirección legible resuelta por Nominatim OpenStreetMap para la coordenada activa. */
     val direccionMapa: StateFlow<String?> = _direccionMapa.asStateFlow()
+
+    private val _eventoSnackbar = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    val eventoSnackbar: SharedFlow<String> = _eventoSnackbar.asSharedFlow()
 
     init {
         cargarCasos()
@@ -87,24 +89,30 @@ class CasosViewModel(
     }
 
     /**
-     * Carga o sincroniza los casos desde `GET /api/casos` con respaldo automático en Room.
+     * Lista o refresca los casos desde `GET /api/casos`.
      */
-    fun cargarCasos() {
+    fun cargarCasos(notificarSnackbar: Boolean = false) {
+        _isLoading.value = true
         viewModelScope.launch {
             repository.obtenerCasos()
                 .onSuccess { resultado ->
                     _casos.value = resultado.datos
+                    _sincronizadoOnline.value = resultado.sincronizadoConServidor
                     _estadoSincronizacion.value = resultado.mensaje
+                    if (notificarSnackbar) {
+                        _eventoSnackbar.tryEmit(resultado.mensaje)
+                    }
                 }
                 .onFailure { error ->
-                    _estadoSincronizacion.value = "Error al cargar reportes: ${error.message}"
+                    _sincronizadoOnline.value = false
+                    val msg = "Error al cargar reportes: ${error.message}"
+                    _estadoSincronizacion.value = msg
+                    _eventoSnackbar.tryEmit(msg)
                 }
+            _isLoading.value = false
         }
     }
 
-    /**
-     * Consulta la API externa Open-Meteo para mostrar condiciones de patrullaje en San Joaquín.
-     */
     fun cargarClimaComunal() {
         _climaState.update { it.copy(cargando = true, errorMensaje = null) }
         viewModelScope.launch {
@@ -126,9 +134,6 @@ class CasosViewModel(
         }
     }
 
-    /**
-     * Consulta el detalle actualizado de un caso mediante `GET /api/casos/{id}`.
-     */
     fun cargarDetalleCaso(id: String) {
         viewModelScope.launch {
             repository.obtenerDetalleCaso(id)
@@ -138,12 +143,10 @@ class CasosViewModel(
         }
     }
 
-    /** Cierra el modal de detalle de caso. */
     fun cerrarDetalleCaso() {
         _casoDetalle.value = null
     }
 
-    /** Actualiza el título ingresado en el formulario. */
     fun onTituloChanged(nuevoTitulo: String) {
         _formularioState.update { currentState ->
             currentState.copy(
@@ -154,7 +157,6 @@ class CasosViewModel(
         }
     }
 
-    /** Actualiza la descripción ingresada en el formulario. */
     fun onDescripcionChanged(nuevaDescripcion: String) {
         _formularioState.update { currentState ->
             currentState.copy(
@@ -165,7 +167,6 @@ class CasosViewModel(
         }
     }
 
-    /** Cambia la categoría seleccionada para el reporte. */
     fun onCategoriaSelected(nuevaCategoria: CategoriaCaso) {
         _formularioState.update { currentState ->
             currentState.copy(
@@ -175,10 +176,6 @@ class CasosViewModel(
         }
     }
 
-    /**
-     * Registra coordenadas capturadas por el módulo GPS o mapa y consulta su dirección
-     * legible mediante la API externa de geocodificación inversa (Nominatim).
-     */
     fun actualizarUbicacionGPS(latitud: Double, longitud: Double) {
         _formularioState.update { currentState ->
             currentState.copy(
@@ -197,7 +194,6 @@ class CasosViewModel(
         }
     }
 
-    /** Registra coordenadas institucionales de respaldo cuando el dispositivo no entrega GPS. */
     fun usarUbicacionRespaldoSanJoaquin() {
         actualizarUbicacionGPS(
             latitud = CasosRepository.LATITUD_SAN_JOAQUIN,
@@ -205,7 +201,6 @@ class CasosViewModel(
         )
     }
 
-    /** Adjunta la URI real de la fotografía capturada con cámara y `FileProvider`. */
     fun actualizarFotoEvidencia(fotoUri: String) {
         _formularioState.update { currentState ->
             currentState.copy(fotoUri = fotoUri)
@@ -213,8 +208,7 @@ class CasosViewModel(
     }
 
     /**
-     * Valida el formulario, crea un nuevo [CasoSeguridad], lo inserta inmediatamente en el flujo
-     * visual y ejecuta `POST /api/casos` + persistencia en Room.
+     * Crea un nuevo [CasoSeguridad] y ejecuta `POST /api/casos` contra el servidor externo.
      */
     fun guardarCasoDesdeFormulario(): Boolean {
         val state = _formularioState.value
@@ -229,6 +223,7 @@ class CasosViewModel(
             return false
         }
 
+        val fechaActual = SimpleDateFormat("dd/MM/yyyy HH:mm", Locale.getDefault()).format(Date())
         val idNuevo = "CASO-" + UUID.randomUUID().toString().take(5).uppercase()
         val nuevoCaso = CasoSeguridad(
             id = idNuevo,
@@ -238,31 +233,39 @@ class CasosViewModel(
             latitud = state.latitud,
             longitud = state.longitud,
             fotoUri = state.fotoUri,
-            estado = "Pendiente"
+            estado = "Pendiente",
+            fechaRegistro = fechaActual
         )
 
         _casos.update { listaActual -> listOf(nuevoCaso) + listaActual }
         _formularioState.value = FormularioCasoUiState(registroExitoso = true)
+        _isLoading.value = true
 
         viewModelScope.launch {
             repository.crearCaso(nuevoCaso).onSuccess { resultado ->
+                _casos.update { lista ->
+                    lista.map { if (it.id == idNuevo) resultado.datos else it }
+                }
+                _sincronizadoOnline.value = resultado.sincronizadoConServidor
                 _estadoSincronizacion.value = resultado.mensaje
+                _eventoSnackbar.tryEmit(resultado.mensaje)
             }
+            _isLoading.value = false
         }
         return true
     }
 
     /**
-     * Rota el estado de un incidente (`Pendiente` -> `En evaluación` -> `Cerrado` -> `Pendiente`)
-     * y sincroniza mediante `PUT /api/casos/{id}` y Room.
+     * Rota el estado de un caso (`Pendiente` -> `En Proceso` -> `Resuelto` -> `Pendiente`)
+     * y sincroniza mediante `PUT /api/casos/{id}`.
      */
     fun cambiarEstadoCaso(id: String) {
         var casoActualizado: CasoSeguridad? = null
         _casos.value = _casos.value.map { caso ->
             if (caso.id == id) {
                 val siguienteEstado = when (caso.estado) {
-                    "Pendiente" -> "En evaluación"
-                    "En evaluación" -> "Cerrado"
+                    "Pendiente" -> "En Proceso"
+                    "En Proceso", "En evaluación" -> "Resuelto"
                     else -> "Pendiente"
                 }
                 caso.copy(estado = siguienteEstado).also { casoActualizado = it }
@@ -272,35 +275,90 @@ class CasosViewModel(
         }
 
         val actualizado = casoActualizado ?: return
+        _isLoading.value = true
         viewModelScope.launch {
-            repository.actualizarCaso(actualizado).onSuccess { resultado ->
+            repository.actualizarCaso(actualizado, esCambioDeEstado = true).onSuccess { resultado ->
+                _casos.update { lista ->
+                    lista.map { if (it.id == id) resultado.datos else it }
+                }
+                _sincronizadoOnline.value = resultado.sincronizadoConServidor
                 _estadoSincronizacion.value = resultado.mensaje
+                _eventoSnackbar.tryEmit("${resultado.mensaje} (${actualizado.estado})")
             }
+            _isLoading.value = false
         }
     }
 
     /**
-     * Elimina un incidente del listado y ejecuta `DELETE /api/casos/{id}` + borrado en Room.
+     * Edita los datos completos de un caso existente y sincroniza vía `PUT /api/casos/{id}`.
+     */
+    fun editarCasoExistente(
+        id: String,
+        nuevoTitulo: String,
+        nuevaDescripcion: String,
+        nuevaCategoria: CategoriaCaso,
+        nuevoEstado: String
+    ): Boolean {
+        if (nuevoTitulo.isBlank() || nuevaDescripcion.isBlank()) return false
+
+        var casoEditado: CasoSeguridad? = null
+        _casos.value = _casos.value.map { caso ->
+            if (caso.id == id) {
+                caso.copy(
+                    titulo = nuevoTitulo.trim(),
+                    descripcion = nuevaDescripcion.trim(),
+                    categoria = nuevaCategoria,
+                    estado = nuevoEstado
+                ).also { casoEditado = it }
+            } else {
+                caso
+            }
+        }
+
+        val objetivo = casoEditado ?: return false
+        if (_casoDetalle.value?.id == id) {
+            _casoDetalle.value = objetivo
+        }
+
+        _isLoading.value = true
+        viewModelScope.launch {
+            repository.actualizarCaso(objetivo, esCambioDeEstado = false).onSuccess { resultado ->
+                _casos.update { lista ->
+                    lista.map { if (it.id == id) resultado.datos else it }
+                }
+                _sincronizadoOnline.value = resultado.sincronizadoConServidor
+                _estadoSincronizacion.value = resultado.mensaje
+                _eventoSnackbar.tryEmit(resultado.mensaje)
+            }
+            _isLoading.value = false
+        }
+        return true
+    }
+
+    /**
+     * Elimina un caso de la lista y ejecuta `DELETE /api/casos/{id}` contra la BD externa.
      */
     fun eliminarCaso(id: String) {
         _casos.update { lista -> lista.filterNot { it.id == id } }
         if (_casoDetalle.value?.id == id) {
             _casoDetalle.value = null
         }
+        _isLoading.value = true
         viewModelScope.launch {
             repository.eliminarCaso(id).onSuccess { resultado ->
+                _sincronizadoOnline.value = resultado.sincronizadoConServidor
                 _estadoSincronizacion.value = resultado.mensaje
+                _eventoSnackbar.tryEmit(resultado.mensaje)
             }
+            _isLoading.value = false
         }
     }
 
-    /** Limpia todos los campos del formulario de registro. */
     fun limpiarFormulario() {
         _formularioState.value = FormularioCasoUiState()
     }
 
     companion object {
-        /** Factory para instanciar [CasosViewModel] con Room y Retrofit en producción. */
         val Factory: ViewModelProvider.Factory = object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>, extras: CreationExtras): T {

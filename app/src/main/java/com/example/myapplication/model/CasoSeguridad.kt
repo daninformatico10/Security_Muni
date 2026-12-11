@@ -17,17 +17,17 @@ enum class CategoriaCaso(val tituloMostrar: String) {
 }
 
 /**
- * Entidad Room y modelo de dominio que representa un reporte de seguridad comunal
- * en la Municipalidad de San Joaquín.
+ * Entidad Room y modelo de dominio que representa un reporte de seguridad comunal.
  *
- * @property id Identificador único del incidente (por ejemplo, `CASO-001`).
+ * @property id Identificador único del incidente (por ejemplo, `CASO-101`).
  * @property titulo Título breve o asunto del incidente.
  * @property descripcion Explicación detallada de lo sucedido.
  * @property categoria Categoría o tipificación del incidente ([CategoriaCaso]).
  * @property latitud Coordenada de latitud capturada por GPS o mapa (opcional).
  * @property longitud Coordenada de longitud capturada por GPS o mapa (opcional).
  * @property fotoUri URI de la evidencia fotográfica capturada con la cámara (opcional).
- * @property estado Estado actual de gestión (`Pendiente`, `En evaluación`, `Cerrado`).
+ * @property estado Estado actual de gestión (`Pendiente`, `En Proceso`, `Resuelto`).
+ * @property fechaRegistro Fecha y hora legible del reporte.
  */
 @Entity(tableName = "casos_seguridad")
 data class CasoSeguridad(
@@ -39,5 +39,6 @@ data class CasoSeguridad(
     val latitud: Double? = null,
     val longitud: Double? = null,
     val fotoUri: String? = null,
-    val estado: String = "Pendiente"
+    val estado: String = "Pendiente",
+    val fechaRegistro: String = ""
 )
